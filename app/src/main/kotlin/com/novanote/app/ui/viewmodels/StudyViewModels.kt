@@ -6,6 +6,7 @@ import com.novanote.app.ai.GenerationEvent
 import com.novanote.app.ai.GenerationRequest
 import com.novanote.app.ai.ModelManager
 import com.novanote.app.ai.ModelStatus
+import com.novanote.app.ai.Prompts
 import com.novanote.app.ai.ChatTemplates
 import com.novanote.app.ai.PromptBuilder
 import com.novanote.app.data.BookRepository
@@ -21,6 +22,7 @@ import com.novanote.app.data.PageEntity
 import com.novanote.app.domain.CardDraft
 import com.novanote.app.domain.CardGenerator
 import com.novanote.app.domain.CardJsonParser
+import com.novanote.app.domain.CardLineParser
 import com.novanote.app.domain.Grade
 import com.novanote.app.domain.QuizBuilder
 import com.novanote.app.domain.QuizQuestion
@@ -95,28 +97,22 @@ class StudyViewModel(
         _message.value = "Asking the model…"
         val prompt = ChatTemplates.build(
             manager.loadedChatFormat(),
-            listOf(
-                "user" to "Create up to 8 study flashcards from these notes. Reply with only a JSON array like " +
-                    "[{\"front\":\"question\",\"back\":\"answer\"}].\n\nNotes:\n${page.content.take(3000)}",
-            ),
-            system = "You write accurate study flashcards as JSON.",
+            listOf("user" to Prompts.noteCardsUser(page.content.take(2500), 6)),
+            system = Prompts.CARDS_SYSTEM,
         )
-        val out = StringBuilder()
-        var failure: String? = null
+        var result: Result<String>? = null
         val ran = manager.exclusive("Making cards") {
-            manager.runtime.generate(GenerationRequest(prompt, maxTokens = 800)).collect { e ->
-                when (e) {
-                    is GenerationEvent.Token -> out.append(e.text)
-                    is GenerationEvent.Failed -> failure = e.message
-                    GenerationEvent.Completed -> Unit
-                }
+            // the message updates as each card is written, instead of waiting in silence
+            result = manager.complete(prompt, 380, 0.3f) { text ->
+                _message.value = "Writing cards… ${CardLineParser.parse(text, final = false).size} so far"
             }
         }
         if (ran == null) {
             _message.value = "The model is busy with “${manager.busy.value ?: "another task"}”. Try again in a moment."
             return@run
         }
-        val drafts = CardJsonParser.parse(out.toString())
+        val failure: String? = result?.exceptionOrNull()?.message
+        val drafts = result?.getOrNull()?.let { CardLineParser.parseAny(it) }.orEmpty()
         _message.value = when {
             failure != null -> "Generation failed: $failure"
             drafts.isEmpty() -> "The model didn’t return usable cards. Try again, or use “From a note”."

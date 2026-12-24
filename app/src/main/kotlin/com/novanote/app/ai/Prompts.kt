@@ -86,6 +86,12 @@ object Prompts {
         append("Text:\n")
         chunks.forEach { append(it.text).append("\n\n") }
     }
+
+    /** Cards from the user's own note (not a book). */
+    fun noteCardsUser(notes: String, count: Int) =
+        "Write up to $count flashcards from these notes. Every answer must come from the notes.\n" +
+            "Use exactly this format, with a blank line between cards, and nothing else:\n" +
+            "Q: a clear question\nA: a short answer (under 25 words)\n\nNotes:\n$notes"
 }
 
 enum class Verdict { Correct, Partly, Incorrect;
