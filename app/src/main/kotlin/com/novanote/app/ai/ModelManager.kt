@@ -35,6 +35,9 @@ private const val COMPUTE_ALLOWANCE = 256L * 1024 * 1024 // llama.cpp scratch bu
  * Model registry + lifecycle. Each model lives in filesDir/models/<id>/ as model.gguf plus a
  * model.json manifest (so no database migration is needed). Files stay in private storage.
  */
+/** Bump when [ChatTemplates.detect] learns new model families, so stored formats are re-detected once. */
+private const val FORMAT_VERSION = 2
+
 class ModelManager(
     private val context: Context,
     val runtime: LocalModelRuntime,
@@ -78,10 +81,15 @@ class ModelManager(
             if (!gguf.exists()) return@mapNotNull null
             val meta = runCatching { JSONObject(File(d, "model.json").readText()) }.getOrNull()
             // Models imported before the memory estimate existed: read the numbers from the GGUF header once.
-            if (meta != null && (!meta.has("kv_bytes_per_token") || !meta.has("kind"))) {
+            // Also re-detect the chat format when the app learns new families (stored value may be a wrong ChatML guess).
+            if (meta != null && (!meta.has("kv_bytes_per_token") || !meta.has("kind") || meta.optInt("format_v", 0) < FORMAT_VERSION)) {
                 val info = GgufReader.inspect(gguf).getOrNull()
                 runCatching {
                     if (!meta.has("kv_bytes_per_token")) meta.put("kv_bytes_per_token", info?.kvBytesPerToken ?: 0L)
+                    if (meta.optInt("format_v", 0) < FORMAT_VERSION && info != null) {
+                        meta.put("chat_format", ChatTemplates.detect(info.chatTemplate).name)
+                        meta.put("format_v", FORMAT_VERSION)
+                    }
                     if (!meta.has("kind")) {
                         meta.put("kind", if (info?.isEmbeddingModel == true) "Embedding" else "Chat")
                         meta.put("embed_style", (info?.embedStyle ?: EmbedStyle.Plain).name)
@@ -139,7 +147,7 @@ class ModelManager(
                         .put("id", id).put("name", base).put("format", "GGUF")
                         .put("quantization", quant).put("runtime", "llama.cpp")
                         .put("architecture", info.architecture ?: "").put("context_length", info.contextLength ?: 0)
-                        .put("chat_format", ChatTemplates.detect(info.chatTemplate).name)
+                        .put("chat_format", ChatTemplates.detect(info.chatTemplate).name).put("format_v", FORMAT_VERSION)
                         .put("kv_bytes_per_token", info.kvBytesPerToken ?: 0L)
                         .put("kind", if (info.isEmbeddingModel) "Embedding" else "Chat")
                         .put("embed_style", info.embedStyle.name)
@@ -294,13 +302,21 @@ class ModelManager(
         }
     }
 
-    /** One non-streaming completion. Call inside [exclusive]. */
-    suspend fun complete(prompt: String, maxTokens: Int, temperature: Float = 0.3f): Result<String> {
+    /**
+     * One completion. [onText] receives the whole text so far after every piece, so a screen can show it live.
+     * Call inside [exclusive].
+     */
+    suspend fun complete(
+        prompt: String,
+        maxTokens: Int,
+        temperature: Float = 0.3f,
+        onText: ((String) -> Unit)? = null,
+    ): Result<String> {
         val sb = StringBuilder()
         var failure: String? = null
         runtime.generate(GenerationRequest(prompt, maxTokens = maxTokens, temperature = temperature, topP = 0.9f)).collect { e ->
             when (e) {
-                is GenerationEvent.Token -> sb.append(e.text)
+                is GenerationEvent.Token -> { sb.append(e.text); onText?.invoke(sb.toString()) }
                 is GenerationEvent.Failed -> failure = e.message
                 GenerationEvent.Completed -> Unit
             }

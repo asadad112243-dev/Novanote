@@ -41,10 +41,35 @@ class PdfImporter(
         return name to size
     }
 
+    /** A Markdown or text file becomes a book: its text is cut into page-sized pieces so search and summaries work as for a PDF. */
+    private suspend fun importText(uri: Uri, fileName: String, size: Long): Long {
+        val title = TextImport.titleOf(fileName)
+        val id = repo.insertDocument(
+            DocumentEntity(
+                title = title, fileName = fileName, sizeBytes = size, pageCount = 0,
+                status = DocStatus.IMPORTING, createdAt = System.currentTimeMillis(),
+            ),
+        )
+        try {
+            val pages = TextImport.pages(TextImport.plain(TextImport.read(context.contentResolver, uri)))
+            pages.chunked(20).forEachIndexed { b, group ->
+                repo.insertPages(group.mapIndexed { i, t -> DocumentPageEntity(documentId = id, pageNumber = b * 20 + i + 1, text = t) })
+            }
+            repo.finish(id, pages.size, if (pages.isEmpty()) DocStatus.NO_TEXT else DocStatus.READY)
+            return id
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { repo.delete(id) }
+            throw e
+        }
+    }
+
     suspend fun import(uri: Uri): Result<Long> = withContext(Dispatchers.IO) {
         var docId = 0L
         try {
             val (fileName, size) = meta(uri)
+            if (TextImport.isText(fileName)) return@withContext Result.success(importText(uri, fileName, size))
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            if (ext.isNotEmpty() && ext != "pdf") error("Only PDF, Markdown (.md) and text (.txt) files can be imported here.")
             val title = fileName.replace(Regex("(?i)\\.pdf$"), "")
             docId = repo.insertDocument(
                 DocumentEntity(
@@ -85,7 +110,7 @@ class PdfImporter(
             Result.failure(
                 when (e) {
                     is InvalidPasswordException -> Exception("This PDF is password protected.")
-                    else -> Exception(e.message ?: "Could not read this PDF.")
+                    else -> Exception(e.message ?: "Could not read this file.")
                 },
             )
         } finally {

@@ -142,6 +142,11 @@ fun NotebookDetailScreen(
     val name by vm.notebookName.collectAsStateWithLifecycle()
     val pages by vm.pages.collectAsStateWithLifecycle()
     var toDelete by remember { mutableStateOf<Long?>(null) }
+    val importMessage by vm.importMessage.collectAsStateWithLifecycle()
+    val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+    val mdPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> if (uris.isNotEmpty()) vm.importMarkdown(resolver, uris) }
 
     Box(Modifier.fillMaxSize().novaScreenBackground()) {
         LazyColumn(
@@ -162,11 +167,29 @@ fun NotebookDetailScreen(
                 NoteCard(p.title, snippetOf(p.content), timeLabelOf(p.updatedAt), onClick = { onOpenPage(p.id) }, onDelete = { toDelete = p.id })
             }
         }
-        NovaPillButton(
-            "New page",
-            onClick = { vm.createPage(onOpenPage) },
-            icon = Icons.Outlined.Add,
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+        Row(
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NovaPillButton(
+                "Import .md",
+                onClick = { mdPicker.launch(com.novanote.app.data.TextImport.PICKER_TYPES) },
+                icon = Icons.Outlined.Book,
+            )
+            NovaPillButton(
+                "New page",
+                onClick = { vm.createPage(onOpenPage) },
+                icon = Icons.Outlined.Add,
+            )
+        }
+    }
+
+    importMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = vm::dismissImportMessage,
+            title = { Text("Import") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = vm::dismissImportMessage) { Text("OK") } },
         )
     }
 

@@ -77,3 +77,34 @@ object CardJsonParser {
         }
     }
 }
+
+/**
+ * Parses cards written as lines ("Q: ..." then "A: ..."). Small models get this right far more often than JSON,
+ * it needs fewer tokens, and a card can be read as soon as the next "Q:" starts (so cards can show up live).
+ */
+object CardLineParser {
+    private val q = Regex("(?im)^[ \\t]*(?:\\d+[.)][ \\t]*)?(?:q|question|front)[ \\t]*[:：][ \\t]*")
+    private val a = Regex("(?im)^[ \\t]*(?:a|answer|back)[ \\t]*[:：][ \\t]*")
+    private val blankLine = Regex("\\n[ \\t]*\\n")
+
+    /** With [final] = false the last card is skipped, because it may still be being written. */
+    fun parse(text: String, final: Boolean): List<CardDraft> {
+        val starts = q.findAll(text).toList()
+        val out = ArrayList<CardDraft>()
+        for ((i, m) in starts.withIndex()) {
+            val last = i == starts.lastIndex
+            if (last && !final) break
+            val end = if (last) text.length else starts[i + 1].range.first
+            val block = text.substring(m.range.last + 1, end)
+            val ans = a.find(block) ?: continue
+            val front = block.substring(0, ans.range.first).trim()
+            val back = block.substring(ans.range.last + 1).split(blankLine).first().trim()
+            if (front.length >= 3 && back.length >= 2) out += CardDraft(front.take(300), back.take(400))
+        }
+        return out
+    }
+
+    /** Line format first, then the older JSON format as a fallback. */
+    fun parseAny(text: String): List<CardDraft> =
+        parse(text, final = true).ifEmpty { CardJsonParser.parse(text) }
+}

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.novanote.app.data.NotebookRepository
+import com.novanote.app.data.TextImport
 import com.novanote.app.data.NotebookRow
 import com.novanote.app.data.PageEntity
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +59,32 @@ class PagesViewModel(private val repo: NotebookRepository, private val notebookI
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     val pages: StateFlow<List<PageEntity>> = repo.pages(notebookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _importMessage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val importMessage: StateFlow<String?> = _importMessage
+
+    fun dismissImportMessage() { _importMessage.value = null }
+
+    /** Each picked .md / .txt file becomes one page of this notebook (its text is kept as written). */
+    fun importMarkdown(resolver: android.content.ContentResolver, uris: List<android.net.Uri>) {
+        viewModelScope.launch {
+            var ok = 0
+            val problems = ArrayList<String>()
+            for (u in uris) {
+                val name = runCatching { TextImport.displayName(resolver, u) }.getOrDefault("note.md")
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { TextImport.read(resolver, u) }
+                }.onSuccess { text ->
+                    repo.createPage(notebookId, TextImport.titleOf(name), text)
+                    ok++
+                }.onFailure { problems += "$name: ${it.message ?: "could not be read"}" }
+            }
+            _importMessage.value = buildString {
+                append(if (ok == 1) "Imported 1 page." else "Imported $ok pages.")
+                if (problems.isNotEmpty()) append("\n\nNot imported:\n").append(problems.joinToString("\n"))
+            }
+        }
+    }
 
     fun createPage(onCreated: (Long) -> Unit) {
         viewModelScope.launch { onCreated(repo.createPage(notebookId)) }

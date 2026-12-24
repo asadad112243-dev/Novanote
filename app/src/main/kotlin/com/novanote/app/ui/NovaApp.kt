@@ -3,6 +3,7 @@ package com.novanote.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -135,6 +136,7 @@ fun NovaApp(container: AppContainer) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun MainScaffold(
     container: AppContainer,
@@ -164,11 +166,14 @@ private fun MainScaffold(
         }
     }
 
+    // While the keyboard is open the tab bar is hidden behind it, but its space would still be reserved and
+    // the screen's own keyboard padding would add to it: that was the empty gap above the keyboard.
+    val keyboardOpen = WindowInsets.isImeVisible
     Scaffold(
         containerColor = NovaColors.Ink,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            NavigationBar(containerColor = NovaColors.Ink, contentColor = Color.White) {
+            if (!keyboardOpen) NavigationBar(containerColor = NovaColors.Ink, contentColor = Color.White) {
                 Tab.entries.forEachIndexed { i, t ->
                     NavigationBarItem(
                         selected = tab == i,

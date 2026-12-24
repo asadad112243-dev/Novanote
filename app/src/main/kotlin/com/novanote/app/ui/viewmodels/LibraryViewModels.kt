@@ -12,6 +12,7 @@ import com.novanote.app.domain.StudyPlanner
 import com.novanote.app.rag.BookIndexer
 import com.novanote.app.rag.BookSummarizer
 import com.novanote.app.rag.CardOutcome
+import com.novanote.app.rag.CardProgress
 import com.novanote.app.rag.IndexProgress
 import com.novanote.app.rag.SummaryProgress
 import com.novanote.app.rag.TopicCardService
@@ -101,6 +102,14 @@ class BookViewModel(
     val cardMessage: StateFlow<String?> = _cardMessage.asStateFlow()
     private val _cardBusy = MutableStateFlow<String?>(null)
     val cardBusy: StateFlow<String?> = _cardBusy.asStateFlow()
+    private val _cardLive = MutableStateFlow("")
+    /** The card text the model has written so far (shown while cards are being made). */
+    val cardLive: StateFlow<String> = _cardLive.asStateFlow()
+
+    private fun cardProgress(p: CardProgress) {
+        _cardBusy.value = "Request ${minOf(p.step + 1, p.total)} of ${p.total} · ${p.added} cards so far"
+        _cardLive.value = p.live
+    }
 
     init {
         viewModelScope.launch {
@@ -113,7 +122,7 @@ class BookViewModel(
 
     fun buildIndex() = indexer.start(documentId)
     fun stopIndex() = indexer.cancel()
-    fun summarize() { document.value?.let { summarizer.start(documentId, it.title) } }
+    fun summarize(quick: Boolean = false) { document.value?.let { summarizer.start(documentId, it.title, quick) } }
     fun stopSummary() = summarizer.cancel()
 
     /** Summary of a page range and/or a topic. */
@@ -126,10 +135,10 @@ class BookViewModel(
 
     fun deleteCustomSummary(id: Long) { viewModelScope.launch { books.deleteSummary(id) } }
 
-    fun cardsFromTopic(topic: String) = makeCards { d -> cards.fromTopic(d, topic.trim()) { i, n -> _cardBusy.value = "Request $i of $n" } }
+    fun cardsFromTopic(topic: String) = makeCards { d -> cards.fromTopic(d, topic.trim(), ::cardProgress) }
 
     fun cardsFromPages(from: Int, to: Int) = makeCards { d ->
-        cards.fromPages(d, minOf(from, to)..maxOf(from, to)) { i, n -> _cardBusy.value = "Request $i of $n" }
+        cards.fromPages(d, minOf(from, to)..maxOf(from, to), ::cardProgress)
     }
 
     private fun makeCards(run: suspend (DocumentEntity) -> CardOutcome) {
@@ -146,6 +155,7 @@ class BookViewModel(
                 }
             } finally {
                 _cardBusy.value = null
+                _cardLive.value = ""
             }
         }
     }

@@ -42,6 +42,7 @@ fun BookHub(vm: BookViewModel, onAsk: () -> Unit, modifier: Modifier = Modifier)
     val custom by vm.customSummaries.collectAsStateWithLifecycle()
     val graphReady by vm.graphReady.collectAsStateWithLifecycle()
     val cardBusy by vm.cardBusy.collectAsStateWithLifecycle()
+    val cardLive by vm.cardLive.collectAsStateWithLifecycle()
     val cardMessage by vm.cardMessage.collectAsStateWithLifecycle()
     val doc by vm.document.collectAsStateWithLifecycle()
 
@@ -83,14 +84,18 @@ fun BookHub(vm: BookViewModel, onAsk: () -> Unit, modifier: Modifier = Modifier)
             if (running) {
                 val p = sumProg!!
                 Progress(p.step, p.total, p.label)
+                if (p.live.isNotBlank()) LiveText(p.live)
                 TextButton(onClick = vm::stopSummary) { Text("Stop", color = NovaColors.Ember) }
             } else {
                 overview?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium, color = NovaColors.TextPrimary) }
                     ?: Body("Summarizes the whole book in many small steps, so it works on any length and any context size.")
                 sumProg?.error?.let { Body(it) }
                 sumProg?.takeIf { !it.finished && it.error == null && it.label.isNotBlank() }?.let { Body(it.label) }
-                TextButton(onClick = vm::summarize, enabled = chatReady && busyWith == null) {
-                    Text(if (overview == null) "Summarize this book" else "Summarize again / continue", color = if (chatReady) NovaColors.Ember else NovaColors.TextSecondary)
+                TextButton(onClick = { vm.summarize(quick = true) }, enabled = chatReady && busyWith == null) {
+                    Text("Quick summary (2–3× faster, less detail)", color = if (chatReady) NovaColors.Ember else NovaColors.TextSecondary)
+                }
+                TextButton(onClick = { vm.summarize(quick = false) }, enabled = chatReady && busyWith == null) {
+                    Text(if (overview == null) "Full summary (slower, more detail)" else "Summarize again / continue (full)", color = if (chatReady) NovaColors.Ember else NovaColors.TextSecondary)
                 }
                 TextButton(onClick = { showPartSummary = true }, enabled = chatReady && busyWith == null) {
                     Text("Summarize pages or a topic…", color = if (chatReady) NovaColors.Ember else NovaColors.TextSecondary)
@@ -107,7 +112,10 @@ fun BookHub(vm: BookViewModel, onAsk: () -> Unit, modifier: Modifier = Modifier)
 
         // ---- flashcards ----
         Section("Flashcards") {
-            if (cardBusy != null) Progress(0, 0, cardBusy ?: "") else Body("Make cards from a topic or a page range, using only what the book says. Each answer shows its pages.")
+            if (cardBusy != null) {
+                Progress(0, 0, cardBusy ?: "")
+                if (cardLive.isNotBlank()) LiveText(cardLive)
+            } else Body("Make cards from a topic or a page range, using only what the book says. Each answer shows its pages.")
             cardMessage?.let { Body(it) }
             TextButton(onClick = { showTopic = true }, enabled = chatReady && cardBusy == null && busyWith == null) {
                 Text("Cards from a topic…", color = if (chatReady) NovaColors.Ember else NovaColors.TextSecondary)
@@ -244,6 +252,17 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun Body(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = NovaColors.TextSecondary)
+}
+
+/** Text the model is writing right now (the tail, so it stays short on screen). */
+@Composable
+private fun LiveText(text: String) {
+    Text(
+        text.trim().takeLast(700) + " ▌",
+        style = MaterialTheme.typography.bodySmall,
+        color = NovaColors.TextSecondary,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

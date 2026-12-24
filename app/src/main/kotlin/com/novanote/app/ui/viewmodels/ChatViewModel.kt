@@ -200,19 +200,26 @@ class ChatViewModel(
         if (pages == null && QueryRouter.classify(question) == QuestionKind.Global) {
             val summary = books.finalSummary(doc.id)
             if (summary != null) {
-                val user = Prompts.summaryUser(doc.title, summary.text.take(ContextBudget.passageChars(ctx, 0, question.length).coerceAtLeast(800)), question)
+                val user = Prompts.summaryUser(doc.title, summary.text.take(ContextBudget.passageChars(ctx, 0, question.length).coerceIn(800, ContextBudget.CAP_ASK)), question)
                 stream(replyId, template(system, listOf("user" to user)), sources = listOf("whole-book summary"))
                 return
             }
         }
 
         val broad = _connect.value && QueryRouter.isBroad(question)
-        val hit = retriever.search(doc.id, QueryRouter.retrievalQuery(question, previous), k = if (broad) 10 else 8, pages = pages, broad = broad)
+        val hit = retriever.search(doc.id, QueryRouter.retrievalQuery(question, previous), k = if (broad) 9 else 6, pages = pages, broad = broad)
         if (hit.ranked.isEmpty() || (!hit.relevant && pages == null)) {
             update(replyId, Prompts.NOT_FOUND + " Try different words, or pick a page range.", false, emptyList())
             return
         }
-        val budget = ContextBudget.passageChars(ctx, 0, question.length + system.length)
+        // The phone must read every passage before it can write the first word, so send only what is needed
+        // (about 1,300 tokens for a normal question) instead of filling the whole context window.
+        val cap = when {
+            broad -> ContextBudget.CAP_BROAD
+            _mode.value == TutorMode.Explain -> ContextBudget.CAP_EXPLAIN
+            else -> ContextBudget.CAP_ASK
+        }
+        val budget = ContextBudget.passageChars(ctx, 0, question.length + system.length).coerceAtMost(cap)
         if (budget < 600) {
             update(replyId, "The context length is too small to fit book passages. Open Models and raise this model’s context length (or pick a smaller model).", false)
             return
@@ -228,7 +235,7 @@ class ChatViewModel(
         val followUp = if (previous != null && question.split(" ").size < 3) "\n(Earlier question: $previous)" else ""
         val user = Prompts.askUser(doc.title, packed, question) + followUp
         val sources = packed.map { it.page }.distinct().sorted().map { "p. $it" }
-        stream(replyId, template(system, listOf("user" to user)), prefix = note, sources = sources)
+        stream(replyId, template(system, listOf("user" to user)), maxTokens = 400, prefix = note, sources = sources)
     }
 
     // ---- book: Quiz ------------------------------------------------------------------------------

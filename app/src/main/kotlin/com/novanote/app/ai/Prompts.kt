@@ -9,17 +9,17 @@ object Prompts {
     private fun withPersonal(base: String, personal: String) = if (personal.isBlank()) base else "$base\n$personal"
 
     fun chatSystem(personal: String) =
-        withPersonal("You are Nova, a concise study assistant. Answer in plain text.", personal)
+        withPersonal("You are Nova, a concise study assistant. Answer in plain text, in at most 6 sentences unless asked for more.", personal)
 
     fun askSystem(personal: String) = withPersonal(
         "You are Nova, a study assistant answering questions about a book. Use ONLY the passages provided. " +
-            "Cite pages like [p. 3]. If the passages do not contain the answer, reply exactly: \"$NOT_FOUND\" Never use outside knowledge.",
+            "Answer in 2 to 5 sentences. Cite pages like [p. 3]. If the passages do not contain the answer, reply exactly: \"$NOT_FOUND\" Never use outside knowledge.",
         personal,
     )
 
     fun explainSystem(personal: String) = withPersonal(
         "You are Nova, a patient tutor. Explain using ONLY the passages provided: one-sentence answer first, then a simple " +
-            "explanation with one everyday example, then a one-line recap. Cite pages like [p. 3]. " +
+            "explanation with one everyday example, then a one-line recap. Keep it under 150 words. Cite pages like [p. 3]. " +
             "If the passages do not cover it, reply exactly: \"$NOT_FOUND\"",
         personal,
     )
@@ -36,7 +36,7 @@ object Prompts {
 
     // ---- tutor quiz ----
     const val QUIZ_QUESTION_SYSTEM =
-        "You write one exam question from a passage. It must be answerable using only the passage. Output only the question."
+        "You write one exam question from a passage. It must be answerable using only the passage. Output only the question, one sentence, with no answer."
 
     fun quizQuestionUser(chunks: List<Chunk>) =
         passages("the book", chunks) + "Write one clear exam question about the most important idea."
@@ -56,12 +56,14 @@ object Prompts {
     // ---- summaries ----
     const val SUMMARY_SYSTEM = "You write faithful summaries. Use only the given text. Plain text, no preamble."
 
+    /** Dense bullets: fewer words to generate (the slow part on a phone) and easy for the next round to merge. */
     fun sectionSummary(startPage: Int, endPage: Int, text: String) =
-        "Summarize pages $startPage–$endPage of a book in 80 to 120 words. Keep names, terms, numbers and definitions.\n\n$text"
+        "Pages $startPage–$endPage of a book. List the key facts as 4 to 6 short bullets (at most 90 words in total). " +
+            "Each bullet starts with \"- \". Keep names, terms, numbers and definitions. No introduction.\n\n$text"
 
     fun reduceSummary(parts: List<Triple<Int, Int, String>>) = buildString {
-        append("Combine these notes about consecutive parts of a book into one summary of 120 to 180 words. ")
-        append("Keep the order and the key terms.\n\n")
+        append("These bullet notes cover consecutive parts of a book. Merge them into 6 to 9 bullets (at most 140 words), ")
+        append("in the same order. Remove repeats, keep key terms. Each bullet starts with \"- \". No introduction.\n\n")
         parts.forEach { (a, b, t) -> append("[pages ").append(a).append("–").append(b).append("]\n").append(t).append("\n\n") }
     }
 
@@ -74,12 +76,14 @@ object Prompts {
             "\"Key points:\" followed by 4 to 6 short lines that start with \"- \".\n\nText:\n$notes"
 
     // ---- flashcards ----
-    const val CARDS_SYSTEM = "You write accurate study flashcards as JSON."
+    const val CARDS_SYSTEM = "You write accurate study flashcards from a text. Use only the text."
 
     fun cardsUser(topic: String, chunks: List<Chunk>, count: Int) = buildString {
-        append("Create $count study flashcards about “").append(topic).append("” using ONLY this text. ")
-        append("Every answer must be stated in the text. Reply with only a JSON array like ")
-        append("[{\"front\":\"question\",\"back\":\"answer\"}].\n\nText:\n")
+        append("Write $count flashcards about “").append(topic).append("” from the text below. Every answer must be stated in the text.\n")
+        append("Use exactly this format, with a blank line between cards, and nothing else:\n")
+        append("Q: a clear question\nA: a short answer (under 25 words)\n\n")
+        append("Example:\nQ: What does DNS do?\nA: It translates domain names into IP addresses.\n\n")
+        append("Text:\n")
         chunks.forEach { append(it.text).append("\n\n") }
     }
 }

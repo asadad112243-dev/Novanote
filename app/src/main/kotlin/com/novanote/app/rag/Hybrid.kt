@@ -66,6 +66,11 @@ object QueryRouter {
 object ContextBudget {
     const val CHARS_PER_TOKEN = 3.2
 
+    /** Most passage text sent with one question (characters). More does not help a small model; it only delays the answer. */
+    const val CAP_ASK = 4200
+    const val CAP_EXPLAIN = 5000
+    const val CAP_BROAD = 6500
+
     fun passageChars(contextTokens: Int, historyChars: Int, questionChars: Int, answerTokens: Int = 512, overheadTokens: Int = 260): Int {
         val used = overheadTokens + answerTokens + ((historyChars + questionChars) / CHARS_PER_TOKEN).toInt()
         return max(0, ((contextTokens - used) * CHARS_PER_TOKEN).toInt())

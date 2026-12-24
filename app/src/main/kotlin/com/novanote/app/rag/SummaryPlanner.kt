@@ -69,3 +69,32 @@ object SummaryPlanner {
         return out
     }
 }
+
+/**
+ * Keeps the most informative sentences of each page, so a "quick" summary reads about 40% of the book.
+ * Pure frequency scoring (no model): a sentence full of the book's recurring content words scores high,
+ * short fragments and filler score low. Kept sentences stay in their original order.
+ */
+object Extractive {
+    private val sentenceSplit = Regex("(?<=[.!?])\\s+|\\n{2,}")
+
+    fun termFrequencies(pages: List<Pair<Int, String>>): Map<String, Int> {
+        val tf = HashMap<String, Int>()
+        for ((_, text) in pages) for (t in Tokenizer.tokens(text)) tf[t] = (tf[t] ?: 0) + 1
+        return tf
+    }
+
+    fun trim(text: String, keep: Double, tf: Map<String, Int>): String {
+        val sentences = text.split(sentenceSplit).map { it.trim() }.filter { it.isNotEmpty() }
+        if (sentences.size <= 2) return text
+        val n = Math.ceil(sentences.size * keep).toInt().coerceIn(1, sentences.size)
+        val scored = sentences.mapIndexed { i, s ->
+            val toks = Tokenizer.tokens(s)
+            // sum of how common each word is in the book, damped by length so long sentences do not always win
+            val score = if (toks.isEmpty()) 0.0 else toks.sumOf { Math.log(1.0 + (tf[it] ?: 0)) } / Math.sqrt(toks.size.toDouble())
+            i to score
+        }
+        val chosen = scored.sortedByDescending { it.second }.take(n).map { it.first }.toSet()
+        return sentences.filterIndexed { i, _ -> i in chosen }.joinToString(" ")
+    }
+}

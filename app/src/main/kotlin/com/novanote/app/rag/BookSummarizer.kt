@@ -22,6 +22,8 @@ data class SummaryProgress(
     val running: Boolean,
     val error: String? = null,
     val finished: Boolean = false,
+    /** The text the model has written so far for the current step (shown live). */
+    val live: String = "",
 )
 
 /**
@@ -31,6 +33,8 @@ data class SummaryProgress(
  * 3. one last request writes the overview.
  * Every finished piece is saved, so a stopped run resumes where it left off.
  */
+private const val QUICK_KEEP = 0.4
+
 class BookSummarizer(
     private val docs: DocumentRepository,
     private val books: BookRepository,
@@ -45,10 +49,11 @@ class BookSummarizer(
 
     fun isRunning() = job?.isActive == true
 
-    fun start(documentId: Long, title: String) {
+    /** [quick] reads only the most informative ~40% of each page: about 2 to 3 times faster, less detail. */
+    fun start(documentId: Long, title: String, quick: Boolean = false) {
         if (isRunning()) return
         job = scope.launch {
-            val ran = manager.exclusive("Summarizing “$title”") { runAll(documentId, title) }
+            val ran = manager.exclusive("Summarizing “$title”") { runAll(documentId, title, quick) }
             if (ran == null) {
                 _progress.value = SummaryProgress(documentId, 0, 0, "", false, "The model is busy with another task. Try again in a moment.")
             }
@@ -75,16 +80,26 @@ class BookSummarizer(
         scope.launch { manager.stop() }
     }
 
+    /** One request whose text streams into [progress] as it is written. */
+    private suspend fun gen(user: String, maxTokens: Int, temperature: Float): Result<String> =
+        manager.complete(prompt(user), maxTokens, temperature) { text ->
+            _progress.value = _progress.value?.copy(live = text)
+        }
+
     private fun prompt(user: String) =
         ChatTemplates.build(manager.loadedChatFormat(), listOf("user" to user), Prompts.SUMMARY_SYSTEM)
 
-    private suspend fun runAll(documentId: Long, title: String) {
+    private suspend fun runAll(documentId: Long, title: String, quick: Boolean) {
         if (manager.status.value != com.novanote.app.ai.ModelStatus.Ready) {
             _progress.value = SummaryProgress(documentId, 0, 0, "", false, "No chat model is loaded.")
             return
         }
         try {
-            val pages = docs.pagesOnce(documentId).map { it.pageNumber to it.text }
+            var pages = docs.pagesOnce(documentId).map { it.pageNumber to it.text }
+            if (quick) {
+                val tf = Extractive.termFrequencies(pages)
+                pages = pages.map { (n, t) -> n to Extractive.trim(t, QUICK_KEEP, tf) }
+            }
             val sections = SummaryPlanner.sections(pages, SummaryPlanner.targetChars(manager.loadedContext()))
             if (sections.isEmpty()) {
                 _progress.value = SummaryProgress(documentId, 0, 0, "", false, "This book has no text to summarize.")
@@ -109,7 +124,7 @@ class BookSummarizer(
                 if (!kotlinx.coroutines.currentCoroutineContext().isActive) return
                 if ((s.startPage to s.endPage) in have) return@forEachIndexed
                 report("Section ${i + 1} of ${sections.size} (pages ${s.startPage}–${s.endPage})")
-                val text = manager.complete(prompt(Prompts.sectionSummary(s.startPage, s.endPage, s.text)), 220, 0.2f)
+                val text = gen(Prompts.sectionSummary(s.startPage, s.endPage, s.text), 150, 0.2f)
                     .getOrElse { fail(documentId, step, total, it); return }
                 books.saveSummary(BookSummaryEntity(documentId = documentId, level = 0, startPage = s.startPage, endPage = s.endPage, text = text, createdAt = System.currentTimeMillis()))
                 step++
@@ -132,7 +147,7 @@ class BookSummarizer(
                         g.first().text
                     } else {
                         report("Combining round $level, part ${gi + 1} of ${groups.size}")
-                        manager.complete(prompt(Prompts.reduceSummary(g.map { Triple(it.startPage, it.endPage, it.text) })), 260, 0.2f)
+                        gen(Prompts.reduceSummary(g.map { Triple(it.startPage, it.endPage, it.text) }), 200, 0.2f)
                             .getOrElse { fail(documentId, step, total, it); return }
                     }
                     books.saveSummary(BookSummaryEntity(documentId = documentId, level = level, startPage = a, endPage = b, text = merged, createdAt = System.currentTimeMillis()))
@@ -146,7 +161,7 @@ class BookSummarizer(
             // 3) overview
             report("Writing the overview")
             val notes = items.joinToString("\n\n") { "[pages ${it.startPage}–${it.endPage}] ${it.text}" }
-            val overview = manager.complete(prompt(Prompts.finalSummary(title, notes)), 420, 0.3f)
+            val overview = gen(Prompts.finalSummary(title, notes), 350, 0.3f)
                 .getOrElse { fail(documentId, step, total, it); return }
             books.clearSummariesFrom(documentId, BookRepository.FINAL_LEVEL)
             books.saveSummary(BookSummaryEntity(documentId = documentId, level = BookRepository.FINAL_LEVEL, startPage = sections.first().startPage, endPage = sections.last().endPage, text = overview, createdAt = System.currentTimeMillis()))
@@ -200,7 +215,7 @@ class BookSummarizer(
                 sections.forEachIndexed { i, s ->
                     if (!kotlinx.coroutines.currentCoroutineContext().isActive) return
                     report("Section ${i + 1} of ${sections.size} (pages ${s.startPage}–${s.endPage})")
-                    val t = manager.complete(prompt(Prompts.sectionSummary(s.startPage, s.endPage, s.text)), 220, 0.2f)
+                    val t = gen(Prompts.sectionSummary(s.startPage, s.endPage, s.text), 150, 0.2f)
                         .getOrElse { fail(documentId, step, total, it); return }
                     out += Piece(s.startPage, s.endPage, t)
                     step++
@@ -218,7 +233,7 @@ class BookSummarizer(
                     if (!kotlinx.coroutines.currentCoroutineContext().isActive) return
                     val merged = if (g.size == 1) g.first().text else {
                         report("Combining round $round, part ${gi + 1} of ${groups.size}")
-                        manager.complete(prompt(Prompts.reduceSummary(g.map { Triple(it.startPage, it.endPage, it.text) })), 260, 0.2f)
+                        gen(Prompts.reduceSummary(g.map { Triple(it.startPage, it.endPage, it.text) }), 200, 0.2f)
                             .getOrElse { fail(documentId, step, total, it); return }
                     }
                     next += Piece(g.first().startPage, g.last().endPage, merged)
@@ -231,7 +246,7 @@ class BookSummarizer(
             report("Writing the summary")
             val notes = if (sections.size == 1 && items === sections) items[0].text
                 else items.joinToString("\n\n") { "[pages ${it.startPage}–${it.endPage}] ${it.text}" }
-            val text = manager.complete(prompt(Prompts.customSummary(title, label, notes)), 400, 0.3f)
+            val text = gen(Prompts.customSummary(title, label, notes), 330, 0.3f)
                 .getOrElse { fail(documentId, step, total, it); return }
             books.saveSummary(
                 BookSummaryEntity(

@@ -78,7 +78,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpenDocument: (Long) -> Unit, modifier
                     Text("Library", style = MaterialTheme.typography.headlineMedium, color = NovaColors.TextPrimary)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "PDFs are read on your device. Only the extracted text is stored.",
+                        "PDF, Markdown and text files are read on your device. Only the extracted text is stored.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = NovaColors.TextSecondary,
                     )
@@ -117,7 +117,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpenDocument: (Long) -> Unit, modifier
                 }
             }
             if (docs.isEmpty() && progress == null) {
-                item { Text("No documents yet. Tap Import PDF to add one.", style = MaterialTheme.typography.bodyMedium, color = NovaColors.TextSecondary) }
+                item { Text("No documents yet. Tap Import to add a PDF, .md or .txt file.", style = MaterialTheme.typography.bodyMedium, color = NovaColors.TextSecondary) }
             }
             items(docs.filter { it.status != DocStatus.IMPORTING }, key = { it.id }) { d ->
                 GlassCard(Modifier.fillMaxWidth(), onClick = { onOpenDocument(d.id) }) {
@@ -143,8 +143,8 @@ fun LibraryScreen(vm: LibraryViewModel, onOpenDocument: (Long) -> Unit, modifier
             }
         }
         NovaPillButton(
-            "Import PDF",
-            onClick = { picker.launch(arrayOf("application/pdf")) },
+            "Import",
+            onClick = { picker.launch(arrayOf("application/pdf") + com.novanote.app.data.TextImport.PICKER_TYPES) },
             icon = Icons.Outlined.FileUpload,
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
         )

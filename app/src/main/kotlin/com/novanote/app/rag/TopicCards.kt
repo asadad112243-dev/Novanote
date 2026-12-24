@@ -7,7 +7,10 @@ import com.novanote.app.ai.Prompts
 import com.novanote.app.data.DocumentEntity
 import com.novanote.app.data.FlashcardRepository
 import com.novanote.app.domain.CardDraft
-import com.novanote.app.domain.CardJsonParser
+import com.novanote.app.domain.CardLineParser
+
+/** What the card maker is doing right now, for the screen: [live] is the text the model has written so far. */
+data class CardProgress(val step: Int, val total: Int, val added: Int, val live: String)
 
 sealed interface CardOutcome {
     data class Created(val added: Int, val deck: String) : CardOutcome
@@ -23,6 +26,7 @@ class TopicCardService(
 ) {
     companion object {
         const val MAX_REQUESTS = 5
+        const val MAX_INPUT_CHARS = 2800
         const val CARDS_PER_REQUEST = 4
 
         /** Groups chunks (already in book order) into batches no larger than [maxChars]. */
@@ -46,23 +50,23 @@ class TopicCardService(
         }
     }
 
-    suspend fun fromTopic(doc: DocumentEntity, topic: String, onProgress: (Int, Int) -> Unit): CardOutcome {
+    suspend fun fromTopic(doc: DocumentEntity, topic: String, onProgress: (CardProgress) -> Unit): CardOutcome {
         val hit = retriever.search(doc.id, topic, k = 12)
         if (!hit.relevant || hit.ranked.isEmpty()) return CardOutcome.NotInBook
         val chunks = hit.ranked.sortedWith(compareBy({ it.page }, { it.idx }))
         return generate(doc, topic, chunks, onProgress)
     }
 
-    suspend fun fromPages(doc: DocumentEntity, pages: IntRange, onProgress: (Int, Int) -> Unit): CardOutcome {
+    suspend fun fromPages(doc: DocumentEntity, pages: IntRange, onProgress: (CardProgress) -> Unit): CardOutcome {
         val chunks = retriever.inPages(doc.id, pages)
         if (chunks.isEmpty()) return CardOutcome.NotInBook
         val label = if (pages.first == pages.last) "page ${pages.first}" else "pages ${pages.first}–${pages.last}"
         return generate(doc, label, chunks, onProgress)
     }
 
-    private suspend fun generate(doc: DocumentEntity, topic: String, chunks: List<Chunk>, onProgress: (Int, Int) -> Unit): CardOutcome {
+    private suspend fun generate(doc: DocumentEntity, topic: String, chunks: List<Chunk>, onProgress: (CardProgress) -> Unit): CardOutcome {
         if (manager.status.value != ModelStatus.Ready) return CardOutcome.Failed("No chat model is loaded.")
-        val maxChars = SummaryPlanner.targetChars(manager.loadedContext()).coerceAtMost(3500)
+        val maxChars = SummaryPlanner.targetChars(manager.loadedContext()).coerceAtMost(MAX_INPUT_CHARS)
         var groups = batches(chunks, maxChars)
         if (groups.size > MAX_REQUESTS) {
             // evenly sample instead of cutting off the end of the book
@@ -73,18 +77,21 @@ class TopicCardService(
         var failure: String? = null
         val ran = manager.exclusive("Making cards") {
             for ((i, g) in groups.withIndex()) {
-                onProgress(i, groups.size)
+                onProgress(CardProgress(i, groups.size, added, ""))
                 val prompt = ChatTemplates.build(
                     manager.loadedChatFormat(),
                     listOf("user" to Prompts.cardsUser(topic, g, CARDS_PER_REQUEST)),
                     Prompts.CARDS_SYSTEM,
                 )
-                val reply = manager.complete(prompt, 420, 0.3f).getOrElse { failure = it.message; null } ?: break
+                val before = added
+                val reply = manager.complete(prompt, 260, 0.3f) { text ->
+                    onProgress(CardProgress(i, groups.size, before + CardLineParser.parse(text, final = false).size, text))
+                }.getOrElse { failure = it.message; null } ?: break
                 val where = pageLabel(g)
-                val drafts = CardJsonParser.parse(reply).map { CardDraft(it.front, "${it.back} ($where)") }
+                val drafts = CardLineParser.parseAny(reply).map { CardDraft(it.front, "${it.back} ($where)") }
                 added += flashcards.addDrafts(deck, drafts, topic = topic)
             }
-            onProgress(groups.size, groups.size)
+            onProgress(CardProgress(groups.size, groups.size, added, ""))
         }
         return when {
             ran == null -> CardOutcome.Failed("The model is busy with another task. Try again in a moment.")
