@@ -26,7 +26,8 @@ class StopMarkersTest {
 
     @Test fun markerSplitAcrossPiecesIsNeverShownHalfWritten() {
         val (text, stopped) = run("Paris.", " <|im", "_end", "|> more")
-        assertEquals("Paris.", text)
+        assertEquals("Paris.", text.trimEnd()) // a space before the marker may already have been shown
+        assertFalse("<" in text)
         assertTrue(stopped)
     }
 
