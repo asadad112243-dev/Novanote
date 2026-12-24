@@ -23,7 +23,7 @@ class GgufReaderTest {
         val w = W()
         w.u32(0x46554747).u32(3).u64(0).u64(kvCount)
         w.build()
-        return File.createTempFile("t", ".gguf").apply { writeBytes(w.out.toByteArray()); deleteOnExit() }
+        return File.createTempFile("tst", ".gguf").apply { writeBytes(w.out.toByteArray()); deleteOnExit() }
     }
 
     @Test fun readsKeysAndComputesKvCache() {

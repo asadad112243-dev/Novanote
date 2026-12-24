@@ -10,6 +10,9 @@ object CardGenerator {
     private val termDef = Regex("^\\*{0,2}([^:*—–]{2,60}?)\\*{0,2}\\s*(?::|—|–| - )\\s*(.{12,})$")
     private val bold = Regex("\\*\\*([^*]{2,40})\\*\\*")
     private val sentenceSplit = Regex("(?<=[.!?])\\s+")
+    // plain() strips "__" (Markdown underline), which would mangle the cloze blank, so a
+    // placeholder carries the blank through the cleaning step.
+    private const val BLANK = "\uE000"
 
     private fun plain(s: String) = s.replace(Regex("\\*\\*|__|~~|`"), "").replace("*", "").trim()
 
@@ -31,7 +34,7 @@ object CardGenerator {
             line.split(sentenceSplit).forEach { sentence ->
                 val m = bold.find(sentence) ?: return@forEach
                 val answer = m.groupValues[1]
-                val front = plain(sentence.replaceFirst(m.value, "_____"))
+                val front = plain(sentence.replaceFirst(m.value, BLANK)).replace(BLANK, "_____")
                 if (front.length >= 15) add(front, answer)
             }
         }
