@@ -58,10 +58,19 @@ class GgufReaderTest {
         assertTrue(GgufReader.inspect(f).isFailure)
     }
 
+    @Test fun graniteAndPhiPromptsUseTheirOwnMarkers() {
+        val g = ChatTemplates.build(ChatFormat.Granite, listOf("user" to "hi"), "Be brief.")
+        assertEquals("<|start_of_role|>system<|end_of_role|>Be brief.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>hi<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>", g)
+        val p = ChatTemplates.build(ChatFormat.Phi3, listOf("user" to "hi"), "Be brief.")
+        assertTrue(p.endsWith("<|user|>\nhi<|end|>\n<|assistant|>\n"))
+    }
+
     @Test fun detectsTemplateFamilies() {
         assertEquals(ChatFormat.Llama3, ChatTemplates.detect("<|start_header_id|>"))
         assertEquals(ChatFormat.Gemma, ChatTemplates.detect("<start_of_turn>"))
         assertEquals(ChatFormat.Mistral, ChatTemplates.detect("[INST]"))
+        assertEquals(ChatFormat.Granite, ChatTemplates.detect("<|start_of_role|>user<|end_of_role|>"))
+        assertEquals(ChatFormat.Phi3, ChatTemplates.detect("<|user|>{{x}}<|end|><|assistant|>"))
         assertEquals(ChatFormat.ChatMl, ChatTemplates.detect(null))
     }
 }

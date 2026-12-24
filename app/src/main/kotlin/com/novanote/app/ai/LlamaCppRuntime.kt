@@ -72,8 +72,16 @@ class LlamaCppRuntime(private val context: Context) : LocalModelRuntime {
         }
         _status.value = ModelStatus.Generating
         try {
+            val filter = StopMarkerFilter()
+            var stopped = false
             e.generate(request.prompt, request.maxTokens, request.temperature, request.topP)
-                .collect { piece -> emit(GenerationEvent.Token(piece)) }
+                .collect { piece ->
+                    if (stopped) return@collect
+                    val step = filter.feed(piece)
+                    if (step.emit.isNotEmpty()) emit(GenerationEvent.Token(step.emit))
+                    if (step.stop) { stopped = true; e.stopGeneration() }
+                }
+            if (!stopped) filter.flush().let { if (it.isNotEmpty()) emit(GenerationEvent.Token(it)) }
             emit(GenerationEvent.Completed)
         } catch (c: CancellationException) {
             throw c

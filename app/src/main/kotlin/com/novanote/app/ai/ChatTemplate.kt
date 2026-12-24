@@ -5,7 +5,7 @@ package com.novanote.app.ai
  * instead of assuming ChatML for every model. We do not render Jinja; we recognise the families
  * small on-device models actually use. Unknown templates fall back to ChatML.
  */
-enum class ChatFormat { ChatMl, Llama3, Gemma, Mistral }
+enum class ChatFormat { ChatMl, Llama3, Gemma, Mistral, Granite, Phi3 }
 
 object ChatTemplates {
     fun detect(template: String?): ChatFormat = when {
@@ -14,6 +14,8 @@ object ChatTemplates {
         "<|start_header_id|>" in template -> ChatFormat.Llama3
         "<start_of_turn>" in template -> ChatFormat.Gemma
         "[INST]" in template -> ChatFormat.Mistral
+        "<|start_of_role|>" in template -> ChatFormat.Granite
+        "<|assistant|>" in template && "<|end|>" in template -> ChatFormat.Phi3
         else -> ChatFormat.ChatMl
     }
 
@@ -37,6 +39,18 @@ object ChatTemplates {
                     append(t).append("<end_of_turn>\n")
                 }
                 append("<start_of_turn>model\n")
+            }
+            ChatFormat.Granite -> buildString {
+                append("<|start_of_role|>system<|end_of_role|>").append(system).append("<|end_of_text|>\n")
+                turns.forEach { (r, t) ->
+                    append("<|start_of_role|>").append(r).append("<|end_of_role|>").append(t).append("<|end_of_text|>\n")
+                }
+                append("<|start_of_role|>assistant<|end_of_role|>")
+            }
+            ChatFormat.Phi3 -> buildString {
+                append("<s><|system|>\n").append(system).append("<|end|>\n")
+                turns.forEach { (r, t) -> append("<|").append(r).append("|>\n").append(t).append("<|end|>\n") }
+                append("<|assistant|>\n")
             }
             ChatFormat.Mistral -> buildString {
                 append("<s>")

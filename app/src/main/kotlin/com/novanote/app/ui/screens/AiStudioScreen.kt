@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.novanote.app.ai.ModelStatus
@@ -141,6 +142,8 @@ private fun Chip(text: String, highlight: Boolean, onClick: () -> Unit, modifier
         style = MaterialTheme.typography.labelMedium,
         color = if (highlight) NovaColors.Amber else NovaColors.TextSecondary,
         maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(NovaColors.Glass)
