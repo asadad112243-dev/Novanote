@@ -30,6 +30,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    packaging {
+        // The ggml CPU backends are plugins found by file path in nativeLibraryDir
+        // (GGML_BACKEND_DL=ON). With the default (extractNativeLibs=false) the .so files stay
+        // inside the APK, that folder is empty and llama.cpp reports "no backends are loaded".
+        jniLibs { useLegacyPackaging = true }
+    }
 }
 
 kotlin {

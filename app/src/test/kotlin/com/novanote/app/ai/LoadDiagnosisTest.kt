@@ -19,6 +19,15 @@ class LoadDiagnosisTest {
         assertTrue("foo2" in r.message)
     }
 
+    @Test fun missingBackendFilesAreBlamedOnTheInstallNotTheModel() {
+        val r = LoadDiagnosis.explain(
+            "llama_model_load_from_file_impl: no backends are loaded. hint: use ggml_backend_load() or ggml_backend_load_all() to load a backend before calling this function",
+            info("granitemoe"),
+        )
+        assertTrue(r.message, "not a problem with your model" in r.message)
+        assertTrue("Reason:" !in r.message)
+    }
+
     @Test fun truncatedFileIsRecognised() {
         val r = LoadDiagnosis.explain("tensor 'blk.3.attn_q.weight' data is not within the file bounds, model is corrupted or incomplete", info("qwen3"))
         assertEquals(LoadError.InvalidFile, r.kind)

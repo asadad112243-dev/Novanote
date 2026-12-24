@@ -30,6 +30,15 @@ jobs:
         with:
           name: nova-note-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify native engine is packaged correctly
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          echo "--- native libraries in the APK"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/.*\.so" | awk '{print $4}'
+          unzip -l "$APK" | grep -q "libggml-cpu-" || { echo "No ggml CPU backend in the APK"; exit 1; }
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/35.0.0/aapt2)
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | grep -i extractNativeLibs | tee /tmp/ext.txt
+          grep -qi "extractNativeLibs.*\(=true\|0xffffffff\)" /tmp/ext.txt || { echo "extractNativeLibs is not true: backends would not load"; exit 1; }
       # Tests run after the APK is saved, so a failing test never hides a working build.
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace

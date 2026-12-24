@@ -30,6 +30,12 @@ object LoadDiagnosis {
         }.orEmpty()
         val lastLine = detail.lines().lastOrNull { it.isNotBlank() }?.trim()?.take(200).orEmpty()
         return when {
+            "no backends are loaded" in d || "ggml_backend_load" in d ->
+                Result(
+                    LoadError.InitFailed,
+                    "NOVA's built-in AI engine files were not installed with the app, so no model can run. " +
+                        "This is not a problem with your model. Uninstall NOVA NOTE and install the latest build again.",
+                )
             "unknown model architecture" in d -> {
                 val arch = Regex("unknown model architecture: '([^']+)'").find(detail)?.groupValues?.get(1) ?: info?.architecture
                 Result(
